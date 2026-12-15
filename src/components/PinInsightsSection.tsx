@@ -71,7 +71,13 @@ function Movement({ c, hasPrevious }: { c: PinCompetitor; hasPrevious: boolean }
   );
 }
 
-function CompetitorsTable({ insights }: { insights: PinInsights }) {
+function CompetitorsTable({
+  insights,
+  highlightPlaceId,
+}: {
+  insights: PinInsights;
+  highlightPlaceId: string | null;
+}) {
   const { competitors, previousScan, scan } = insights;
   if (!scan) {
     return <p className="mt-2 text-xs text-gray-400">This pin wasn't checked in the selected run.</p>;
@@ -103,7 +109,10 @@ function CompetitorsTable({ insights }: { insights: PinInsights }) {
         </thead>
         <tbody className="divide-y divide-gray-100">
           {competitors.map((c) => (
-            <tr key={c.placeId} className={c.isYou ? 'bg-blue-50' : undefined}>
+            <tr
+              key={c.placeId}
+              className={c.isYou ? 'bg-blue-50' : c.placeId === highlightPlaceId ? 'bg-violet-50' : undefined}
+            >
               <td className="whitespace-nowrap py-1.5 pl-1 pr-2 align-top">
                 <span className="font-semibold text-gray-900">{c.position}</span>{' '}
                 <Movement c={c} hasPrevious={previousScan !== null} />
@@ -141,6 +150,8 @@ interface PinInsightsSectionProps {
   runId: string | null;
   /** Changes when this pin's result changes (e.g. after Check This Pin), to reload. */
   resultVersion: string | null;
+  /** A competitor to highlight in the list: the one whose ranks the map shows. */
+  highlightPlaceId: string | null;
 }
 
 export function PinInsightsSection({
@@ -149,6 +160,7 @@ export function PinInsightsSection({
   pinId,
   runId,
   resultVersion,
+  highlightPlaceId,
 }: PinInsightsSectionProps) {
   const [insights, setInsights] = useState<PinInsights | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -180,12 +192,12 @@ export function PinInsightsSection({
   return (
     <>
       <section className="mt-5 border-t border-gray-100 pt-5">
-        <h4 className="text-xs font-bold uppercase tracking-wide text-gray-500">Rank at This Pin</h4>
+        <h4 className="text-xs font-bold uppercase tracking-wide text-gray-500">Your Rank at This Pin</h4>
         <RankHistoryChart history={insights.history} />
       </section>
       <section className="mt-5 border-t border-gray-100 pt-5">
         <h4 className="text-xs font-bold uppercase tracking-wide text-gray-500">Competitors at This Pin</h4>
-        <CompetitorsTable insights={insights} />
+        <CompetitorsTable insights={insights} highlightPlaceId={highlightPlaceId} />
       </section>
     </>
   );

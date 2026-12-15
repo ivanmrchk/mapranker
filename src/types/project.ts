@@ -34,6 +34,9 @@ export interface Keyword {
 export interface ProjectKeyword extends Keyword {
   /** When its latest finished run started; null if it has never been scanned. */
   lastScannedAt: string | null;
+  /** Change since the scan before the latest; null without two scans. */
+  avgRankTrend: number | null;
+  visibilityTrend: number | null;
 }
 
 /** Running: pins are being checked in the background. Stopped: ended early (see stopReason). */
@@ -62,6 +65,34 @@ export interface KeywordRunDetail extends KeywordRunSummary {
   visibilityTrend: number | null;
   /** Only pins that were checked in this run appear here. */
   pinResults: PinRankPoint[];
+}
+
+/** A run of every keyword of a project, one after another (the latest since the API started). */
+export interface AllKeywordsRun {
+  status: RunStatus;
+  stopReason: string | null;
+  keywordsTotal: number;
+  /** Keywords whose run completed. */
+  keywordsDone: number;
+  /** The keyword being checked now, if any. */
+  current: {
+    keywordId: string;
+    keywordText: string;
+    runId: string;
+    pinsChecked: number;
+    pinsTotal: number;
+  } | null;
+}
+
+/** The keyword run in progress (at most one at a time), for the sidebar. */
+export interface ActiveRun {
+  runId: string;
+  projectId: string;
+  projectName: string;
+  keywordId: string;
+  keywordText: string;
+  pinsChecked: number;
+  pinsTotal: number;
 }
 
 export interface Pin {
@@ -108,9 +139,9 @@ export interface ProjectCompetitor {
   placeId: string;
   name: string;
   isYou: boolean;
-  /** Mean over keywords; a pin where the business isn't in the top 20 counts as 21. */
+  /** Mean over the scans (one per keyword); a pin where the business isn't in the top 20 counts as 21. */
   avgRank: number;
-  /** Mean over keywords of the % of pins in the top 3. */
+  /** Mean over the scans of the % of pins in the top 3. */
   visibility: number;
   /** % of all pin checks where the business is in the top 20. */
   top20Share: number;
@@ -129,11 +160,20 @@ export interface ProjectCompetitor {
 }
 
 export interface ProjectCompetitors {
-  /** The scans compared: each scanned keyword's latest. */
+  /** The scans compared: each scanned keyword's latest, or the one run viewed on a keyword's map. */
   scans: { date: string; pinsChecked: number }[];
   /** What movement is measured on; daysApart is null when nothing can be compared yet. */
   comparison: { pinChecksCompared: number; keywordsCompared: number; daysApart: number | null };
   competitors: ProjectCompetitor[];
+}
+
+/** A competitor's position at each pin checked in a run, to show on the keyword's map. */
+export interface CompetitorRanks {
+  placeId: string;
+  name: string;
+  avgRank: number | null;
+  visibility: number | null;
+  pinResults: PinRankPoint[];
 }
 
 export interface PinCompetitor {

@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { Link, type To } from 'react-router-dom';
 import type { ProjectCompetitor, ProjectCompetitors } from '../types/project';
-import { api } from '../lib/api';
+import { useApiData } from '../lib/useApiData';
 import { BusinessName } from './BusinessName';
 import { RankMovement } from './RankMovement';
 import { ReviewChange } from './ReviewChange';
@@ -8,8 +9,8 @@ import { ReviewChange } from './ReviewChange';
 type SortKey = 'avgRank' | 'movement' | 'visibility' | 'top20Share' | 'reviewCount' | 'reviewChange';
 
 const COLUMNS: readonly { key: SortKey; label: string; hint: string }[] = [
-  { key: 'visibility', label: 'Visibility', hint: '% of pins in the top 3, averaged over keywords' },
-  { key: 'avgRank', label: 'Avg Rank', hint: 'Averaged over keywords; a pin outside the top 20 counts as 21' },
+  { key: 'visibility', label: 'Visibility', hint: '% of pins in the top 3' },
+  { key: 'avgRank', label: 'Avg Rank', hint: 'A pin outside the top 20 counts as 21' },
   { key: 'movement', label: 'Movement', hint: 'Spots gained or lost in average rank, on the pins scanned both times' },
   { key: 'top20Share', label: 'In Top 20', hint: '% of all pin checks where the business is in the top 20' },
   { key: 'reviewCount', label: 'Google Reviews', hint: "Reviews on the business's Google profile" },
@@ -23,46 +24,57 @@ interface Sort {
   readonly order: 'bestFirst' | 'worstFirst';
 }
 
+/** The project page compares every keyword's latest scan; a keyword's map, the run it shows. */
+type Scope = 'project' | 'keywordRun';
+
 interface CompetitorsCardProps {
-  projectId: string;
-  /** Adding or removing a keyword changes which scans are compared, so it reloads the data. */
-  keywordCount: number;
+  scope: Scope;
+  /** Where to load the competitors from; null while the scan is still running. */
+  path: string | null;
+  /** Changes whenever the scans behind the data change (a keyword added, a pin re-checked), to reload it. */
+  reloadKey: string;
+  /** On a keyword's map: rows link to the map showing that business's ranks. */
+  mapView?: MapView;
 }
 
-/** Every business seen in the latest scan of each keyword, ranked against yours. */
-export function CompetitorsCard({ projectId, keywordCount }: CompetitorsCardProps) {
-  const [data, setData] = useState<ProjectCompetitors | null>(null);
-  const [error, setError] = useState<string | null>(null);
+interface MapView {
+  /** The business whose ranks the map shows now. */
+  shownPlaceId: string;
+  linkTo: (competitor: ProjectCompetitor) => To;
+}
 
-  useEffect(() => {
-    let cancelled = false;
-    setError(null);
-    api<ProjectCompetitors>(`/api/projects/${projectId}/competitors`)
-      .then((loaded) => {
-        if (!cancelled) setData(loaded);
-      })
-      .catch((err: Error) => {
-        if (!cancelled) setError(err.message);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [projectId, keywordCount]);
+/** Every business seen in the scans, ranked against yours. */
+export function CompetitorsCard({ scope, path, reloadKey, mapView }: CompetitorsCardProps) {
+  // Switching to another run never shows the previous run's table (useApiData).
+  const { data, error } = useApiData<ProjectCompetitors>(path, reloadKey);
 
   return (
     <div className="mt-6 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
       <h2 className="text-base font-bold text-gray-900">Competitor Analysis</h2>
-      {error && <p className="mt-2 text-sm text-red-600">Couldn't load competitors: {error}</p>}
-      {!error && !data && <p className="mt-2 text-sm text-gray-400">Loading competitors…</p>}
+      {!path && <p className="mt-2 text-sm text-gray-400">Competitors show once this run finishes.</p>}
+      {path && error && <p className="mt-2 text-sm text-red-600">Couldn't load competitors: {error}</p>}
+      {path && !error && !data && <p className="mt-2 text-sm text-gray-400">Loading competitors…</p>}
       {data && data.competitors.length === 0 && (
-        <p className="mt-2 text-sm text-gray-400">No competitor data yet. Run a keyword to see who ranks.</p>
+        <p className="mt-2 text-sm text-gray-400">
+          {scope === 'project'
+            ? 'No competitor data yet. Run a keyword to see who ranks.'
+            : 'No businesses were found in this run.'}
+        </p>
       )}
-      {data && data.competitors.length > 0 && <CompetitorsTable data={data} />}
+      {data && data.competitors.length > 0 && <CompetitorsTable scope={scope} data={data} mapView={mapView} />}
     </div>
   );
 }
 
-function CompetitorsTable({ data }: { data: ProjectCompetitors }) {
+function CompetitorsTable({
+  scope,
+  data,
+  mapView,
+}: {
+  scope: Scope;
+  data: ProjectCompetitors;
+  mapView: MapView | undefined;
+}) {
   const [sort, setSort] = useState<Sort>({ key: 'visibility', order: 'bestFirst' });
   const [showAll, setShowAll] = useState(false);
 
@@ -75,11 +87,13 @@ function CompetitorsTable({ data }: { data: ProjectCompetitors }) {
 
   return (
     <>
-      <p className="mt-1 text-sm text-gray-400">{describeScans(data)} Click a column to sort by it, again to reverse.</p>
-      <p className="text-sm text-gray-400">{describeComparison(data)}</p>
+      <p className="mt-1 text-sm text-gray-400">
+        {describeScans(scope, data)} Click a column to sort by it, again to reverse.
+      </p>
+      <p className="text-sm text-gray-400">{describeComparison(scope, data)}</p>
       {!youListed && (
         <p className="mt-3 rounded-md bg-gray-50 px-3 py-2 text-sm text-gray-500">
-          Your business isn't in the top 20 at any pin in these scans.
+          Your business isn't in the top 20 at any pin in {scope === 'project' ? 'these scans' : 'this run'}.
         </p>
       )}
       <div className="mt-5 overflow-x-auto">
@@ -102,11 +116,12 @@ function CompetitorsTable({ data }: { data: ProjectCompetitors }) {
                   </button>
                 </th>
               ))}
+              {mapView && <th className="pb-2 pr-2" aria-label="Map" />}
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
             {visible.map(({ competitor, place }) => (
-              <CompetitorRow key={competitor.placeId} competitor={competitor} place={place} />
+              <CompetitorRow key={competitor.placeId} competitor={competitor} place={place} mapView={mapView} />
             ))}
           </tbody>
         </table>
@@ -130,9 +145,18 @@ function SortArrow({ order }: { order: 'ascending' | 'descending' | null }) {
   return <span>{order === 'ascending' ? '↑' : '↓'}</span>;
 }
 
-function CompetitorRow({ competitor: c, place }: { competitor: ProjectCompetitor; place: number }) {
+function CompetitorRow({
+  competitor: c,
+  place,
+  mapView,
+}: {
+  competitor: ProjectCompetitor;
+  place: number;
+  mapView: MapView | undefined;
+}) {
+  const isOnMap = mapView?.shownPlaceId === c.placeId;
   return (
-    <tr className={c.isYou ? 'bg-blue-50' : undefined}>
+    <tr className={c.isYou ? 'bg-blue-50' : isOnMap ? 'bg-violet-50' : undefined}>
       <td className="py-3 pr-3 pl-2 text-gray-400">{place}</td>
       <td className="py-3 pr-3">
         <span className={c.isYou ? 'font-bold text-blue-700' : 'font-medium text-gray-900'}>
@@ -155,6 +179,22 @@ function CompetitorRow({ competitor: c, place }: { competitor: ProjectCompetitor
           <ReviewChange change={c.reviewChange} since={c.reviewsSince} seenAt={c.reviewsSeenAt} />
         )}
       </td>
+      {mapView && (
+        <td className="whitespace-nowrap py-3 pr-2 text-right">
+          {isOnMap ? (
+            <span className="text-xs text-gray-400">On map</span>
+          ) : (
+            <Link
+              to={mapView.linkTo(c)}
+              // The map is at the top of the page; the table is below it.
+              onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+              className="text-xs font-semibold text-blue-600 hover:underline"
+            >
+              View map
+            </Link>
+          )}
+        </td>
+      )}
     </tr>
   );
 }
@@ -199,20 +239,26 @@ function valueOrder({ key, order }: Sort): 'ascending' | 'descending' {
   return lowestOnTop ? 'ascending' : 'descending';
 }
 
-function describeScans({ scans }: ProjectCompetitors): string {
+function describeScans(scope: Scope, { scans }: ProjectCompetitors): string {
   const pinChecks = scans.reduce((total, s) => total + s.pinsChecked, 0);
   const days = scans.map((s) => s.date).sort();
   const [oldest, newest] = [shortDay(days[0]), shortDay(days[days.length - 1])];
+  if (scope === 'keywordRun') return `This run (${newest}), ${pinChecks} pin checks.`;
   const when = oldest === newest ? oldest : `${oldest} – ${newest}`;
   const keywords = scans.length === 1 ? '1 keyword' : `${scans.length} keywords`;
-  return `Latest scan of ${keywords} (${when}), ${pinChecks} pin checks.`;
+  return `Latest scan of ${keywords} (${when}), ${pinChecks} pin checks; visibility and rank are averaged over keywords.`;
 }
 
-function describeComparison({ scans, comparison }: ProjectCompetitors): string {
+function describeComparison(scope: Scope, { scans, comparison }: ProjectCompetitors): string {
   const { pinChecksCompared, keywordsCompared, daysApart } = comparison;
-  if (daysApart === null) return 'Movement shows once a keyword has been scanned on two different days.';
+  if (daysApart === null) {
+    return scope === 'project'
+      ? 'Movement shows once a keyword has been scanned on two different days.'
+      : 'Movement shows once this keyword has a scan from an earlier day.';
+  }
   const days = daysApart <= 1 ? 'a day' : `${daysApart} days`;
-  return `Movement compares with about ${days} earlier: ${pinChecksCompared} pin checks made both times, in ${keywordsCompared} of ${scans.length} keywords.`;
+  const where = scope === 'project' ? `, in ${keywordsCompared} of ${scans.length} keywords` : '';
+  return `Movement compares with about ${days} earlier: ${pinChecksCompared} pin checks made both times${where}.`;
 }
 
 function shortDay(iso: string): string {

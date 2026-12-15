@@ -1,16 +1,29 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { ProjectKeyword } from '../types/project';
 import { formatDateTime } from '../lib/formatDateTime';
+import { TrendIndicator } from './TrendIndicator';
 
 interface KeywordsCardProps {
   keywords: ProjectKeyword[];
+  /** Shown beside the title (the Run All Keywords controls). */
+  actions: ReactNode;
+  /** The keyword a run of all keywords is checking now; other runs must wait for it. */
+  runningKeywordId: string | null;
   onAdd: (text: string) => Promise<void>;
   onDelete: (keywordId: string) => Promise<void>;
   onRun: (keywordId: string) => Promise<void>;
   onViewMap: (keywordId: string) => void;
 }
 
-export function KeywordsCard({ keywords, onAdd, onDelete, onRun, onViewMap }: KeywordsCardProps) {
+export function KeywordsCard({
+  keywords,
+  actions,
+  runningKeywordId,
+  onAdd,
+  onDelete,
+  onRun,
+  onViewMap,
+}: KeywordsCardProps) {
   const [newKeyword, setNewKeyword] = useState('');
   const [isAdding, setIsAdding] = useState(false);
   const [runningId, setRunningId] = useState<string | null>(null);
@@ -49,7 +62,10 @@ export function KeywordsCard({ keywords, onAdd, onDelete, onRun, onViewMap }: Ke
 
   return (
     <div className="mt-6 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-      <h2 className="text-base font-bold text-gray-900">Keywords</h2>
+      <div className="flex items-start justify-between gap-3">
+        <h2 className="text-base font-bold text-gray-900">Keywords</h2>
+        {actions}
+      </div>
 
       <form onSubmit={handleAddSubmit} className="mt-4 flex gap-2">
         <input
@@ -86,11 +102,13 @@ export function KeywordsCard({ keywords, onAdd, onDelete, onRun, onViewMap }: Ke
               {keywords.map((keyword) => (
                 <tr key={keyword.id}>
                   <td className="py-3 pr-3 font-medium text-gray-900">{keyword.text}</td>
-                  <td className="py-3 pr-3 text-gray-700">
-                    {keyword.avgRank !== null ? `#${keyword.avgRank}` : '—'}
+                  <td className="whitespace-nowrap py-3 pr-3 text-gray-700">
+                    {keyword.avgRank !== null ? `#${keyword.avgRank}` : '—'}{' '}
+                    <TrendIndicator value={keyword.avgRankTrend} direction="lowerIsBetter" />
                   </td>
-                  <td className="py-3 pr-3 text-gray-700">
-                    {keyword.visibility !== null ? `${keyword.visibility}%` : '—'}
+                  <td className="whitespace-nowrap py-3 pr-3 text-gray-700">
+                    {keyword.visibility !== null ? `${keyword.visibility}%` : '—'}{' '}
+                    <TrendIndicator value={keyword.visibilityTrend} direction="higherIsBetter" />
                   </td>
                   <td className="whitespace-nowrap py-3 pr-3 text-gray-700">
                     {keyword.lastScannedAt ? formatDateTime(keyword.lastScannedAt) : 'Never'}
@@ -100,10 +118,19 @@ export function KeywordsCard({ keywords, onAdd, onDelete, onRun, onViewMap }: Ke
                       <button
                         type="button"
                         onClick={() => handleRunClick(keyword.id)}
-                        disabled={runningId === keyword.id}
+                        disabled={runningId === keyword.id || runningKeywordId !== null}
+                        title={
+                          runningKeywordId !== null && runningKeywordId !== keyword.id
+                            ? 'Wait for the run of all keywords to finish.'
+                            : undefined
+                        }
                         className="rounded-md border border-gray-200 px-2.5 py-1 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
                       >
-                        {runningId === keyword.id ? 'Starting…' : 'Run'}
+                        {runningKeywordId === keyword.id
+                          ? 'Running…'
+                          : runningId === keyword.id
+                            ? 'Starting…'
+                            : 'Run'}
                       </button>
                       <button
                         type="button"

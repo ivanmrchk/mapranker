@@ -52,6 +52,7 @@ server/                 Express API (tsx in dev)
     index.ts              composition root: picks the RankEngine, builds the RunManager
     routes/projects.ts    projects, keywords, runs (read), pins, insights endpoints
     routes/runs.ts        endpoints that use the engine: start/stop a run, check a pin
+    routes/activeRun.ts   the run in progress, for the sidebar
     routes/responses.ts   serializers (the API's response shapes)
     services/runManager.ts  one engine job at a time; runs pins in the background
     services/runs.ts      store results, finish runs, roll stats up to keyword/project

@@ -1,5 +1,6 @@
 import express from 'express';
 import projectsRouter from './routes/projects.js';
+import activeRunRouter from './routes/activeRun.js';
 import { createRunsRouter } from './routes/runs.js';
 import type { RankEngine } from './rank/engine.js';
 import { googleMapsEngine } from './rank/googleMapsEngine.js';
@@ -18,6 +19,7 @@ const app = express();
 app.use(express.json());
 app.use('/api/projects', createRunsRouter({ runManager }));
 app.use('/api/projects', projectsRouter);
+app.use('/api/active-run', activeRunRouter);
 app.get('/api/health', (_req, res) => res.json({ ok: true, rankEngine: rankEngine.name }));
 
 app.listen(port, () => {

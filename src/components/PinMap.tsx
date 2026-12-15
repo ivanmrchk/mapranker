@@ -156,7 +156,9 @@ export function PinMap({
 
   return (
     <div className={`h-full w-full ${placingPin ? 'cursor-crosshair' : ''}`}>
-      <MapContainer {...initialView} ref={setMap} className="h-full w-full">
+      {/* No wheel zoom: the map fills most of the screen, so the wheel would zoom it instead of
+          scrolling the page down to the competitor table. Zoom with + / − or a double click. */}
+      <MapContainer {...initialView} ref={setMap} scrollWheelZoom={false} className="h-full w-full">
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"

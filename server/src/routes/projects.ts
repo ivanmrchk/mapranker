@@ -3,7 +3,7 @@ import { Prisma, ProjectStatus } from '@prisma/client';
 import { prisma } from '../prisma.js';
 import { generateGrid, geocodeAddress } from '../lib/geo.js';
 import { checkablePinsWhere, latestScanArgs, refreshProjectStats } from '../services/runs.js';
-import { getProjectCompetitors } from '../services/competitors.js';
+import { getCompetitorRanks, getProjectCompetitors, getRunCompetitors } from '../services/competitors.js';
 import { getPinInsights } from '../services/insights.js';
 import {
   sendRunError,
@@ -27,7 +27,10 @@ function loadProjectDetail(id: string) {
       rankSnapshots: { orderBy: { date: 'asc' } },
       keywords: {
         orderBy: { createdAt: 'asc' },
-        include: { runs: { ...latestScanArgs, select: { date: true } } },
+        // The latest scan and the one before it, for the change since the previous scan.
+        include: {
+          runs: { ...latestScanArgs, take: 2, select: { date: true, avgRank: true, visibility: true } },
+        },
       },
     },
   });
@@ -216,6 +219,24 @@ router.get('/:id/keywords/:keywordId/runs/:runId', async (req, res) => {
     return;
   }
   res.json(await serializeKeywordRun(run));
+});
+
+router.get('/:id/keywords/:keywordId/runs/:runId/competitors', async (req, res) => {
+  const { id: projectId, keywordId, runId } = req.params;
+  try {
+    res.json(await getRunCompetitors({ projectId, keywordId, runId }));
+  } catch (err) {
+    if (!sendRunError(res, err)) throw err;
+  }
+});
+
+router.get('/:id/keywords/:keywordId/runs/:runId/competitors/:placeId', async (req, res) => {
+  const { id: projectId, keywordId, runId, placeId } = req.params;
+  try {
+    res.json(await getCompetitorRanks({ projectId, keywordId, runId, placeId }));
+  } catch (err) {
+    if (!sendRunError(res, err)) throw err;
+  }
 });
 
 router.get('/:id/keywords/:keywordId/pins/:pinId/insights', async (req, res) => {

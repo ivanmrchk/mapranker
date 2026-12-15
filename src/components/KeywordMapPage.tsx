@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type {
+  CompetitorRanks,
   KeywordDetail,
   KeywordRunDetail,
   KeywordRunResult,
@@ -19,8 +20,10 @@ import { PinInspectionPanel } from './PinInspectionPanel';
 import { GridModal, type GridOptions } from './GridModal';
 import { MapLegend } from './MapLegend';
 import { ErrorBanner } from './ErrorBanner';
-import { useRunPolling } from '../lib/useRunPolling';
+import { usePolling } from '../lib/usePolling';
 import { RunControls } from './RunControls';
+import { CompetitorsCard } from './CompetitorsCard';
+import { useApiData } from '../lib/useApiData';
 
 export interface EditablePin extends Pin {
   isNew?: boolean;
@@ -47,6 +50,9 @@ function isSamePoint(a: LatLng, b: LatLng, lattice: GridLattice): boolean {
 export function KeywordMapPage() {
   const { id, keywordId } = useParams<{ id: string; keywordId: string }>();
   const navigate = useNavigate();
+  // A competitor's place ID when the map shows its ranks instead of yours (?competitor=…).
+  const [searchParams] = useSearchParams();
+  const competitorPlaceId = searchParams.get('competitor');
   const [project, setProject] = useState<ProjectDetail | null>(null);
   const [keyword, setKeyword] = useState<KeywordDetail | null>(null);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
@@ -167,8 +173,9 @@ export function KeywordMapPage() {
 
   // A run checks its pins in the background on the server; follow it until it ends.
   const activeRunId = keyword?.runs.find((r) => r.status === 'Running')?.id ?? null;
-  useRunPolling({
-    runPath: activeRunId ? `/api/projects/${id}/keywords/${keywordId}/runs/${activeRunId}` : null,
+  usePolling<KeywordRunDetail>({
+    path: activeRunId ? `/api/projects/${id}/keywords/${keywordId}/runs/${activeRunId}` : null,
+    isFinished: (update) => update.status !== 'Running',
     onUpdate: handleRunProgress,
     onError: (err) => setError(`Couldn't refresh the run's progress: ${err.message}`),
   });
@@ -360,9 +367,23 @@ export function KeywordMapPage() {
     mapCenter.current = center;
   }, []);
 
-  const resultByPin = new Map<string, PinRankPoint>(
-    (run?.pinResults ?? []).map((r) => [r.pinId, r]),
+  // A pin check replaces a result in the run, so the newest check time tells the competitor
+  // data to reload.
+  const latestCheckInRun = (run?.pinResults ?? []).reduce(
+    (latest, r) => (r.checkedAt > latest ? r.checkedAt : latest),
+    '',
   );
+  const competitor = useApiData<CompetitorRanks>(
+    competitorPlaceId && run
+      ? `/api/projects/${id}/keywords/${keywordId}/runs/${run.id}/competitors/${encodeURIComponent(competitorPlaceId)}`
+      : null,
+    latestCheckInRun,
+  );
+
+  // The ranks drawn on the map: the competitor's when one is chosen (none until they load, so
+  // your ranks never show under its name), otherwise yours.
+  const shownPinResults = competitorPlaceId ? (competitor.data?.pinResults ?? []) : (run?.pinResults ?? []);
+  const resultByPin = new Map<string, PinRankPoint>(shownPinResults.map((r) => [r.pinId, r]));
   function getRankState(pin: EditablePin): PinRankState {
     if (!pin.enabled) return 'disabled';
     const result = pin.isNew ? undefined : resultByPin.get(pin.id);
@@ -442,17 +463,40 @@ export function KeywordMapPage() {
               label="Checked Pins"
               value={run ? `${run.pinsChecked} / ${run.pinsTotal}` : '—'}
             />
-            <StatTile
-              label="Avg Ranking"
-              value={run?.avgRank != null ? `#${run.avgRank}` : '—'}
-              trend={run ? { value: run.avgRankTrend, direction: 'lowerIsBetter' } : undefined}
-            />
-            <StatTile
-              label="Visibility (Top 3)"
-              value={run?.visibility != null ? `${run.visibility}%` : '—'}
-              trend={run ? { value: run.visibilityTrend, direction: 'higherIsBetter' } : undefined}
-            />
+            {competitorPlaceId ? (
+              <>
+                <StatTile
+                  label="Avg Ranking (Competitor)"
+                  value={competitor.data?.avgRank != null ? `#${competitor.data.avgRank}` : '—'}
+                />
+                <StatTile
+                  label="Visibility (Competitor)"
+                  value={competitor.data?.visibility != null ? `${competitor.data.visibility}%` : '—'}
+                />
+              </>
+            ) : (
+              <>
+                <StatTile
+                  label="Avg Ranking"
+                  value={run?.avgRank != null ? `#${run.avgRank}` : '—'}
+                  trend={run ? { value: run.avgRankTrend, direction: 'lowerIsBetter' } : undefined}
+                />
+                <StatTile
+                  label="Visibility (Top 3)"
+                  value={run?.visibility != null ? `${run.visibility}%` : '—'}
+                  trend={run ? { value: run.visibilityTrend, direction: 'higherIsBetter' } : undefined}
+                />
+              </>
+            )}
           </div>
+
+          {competitorPlaceId && (
+            <CompetitorMapBanner
+              name={competitor.data?.name ?? null}
+              error={competitor.error}
+              onBack={() => navigate({ search: '' })}
+            />
+          )}
 
           {run?.status === 'Stopped' && (
             <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
@@ -575,12 +619,29 @@ export function KeywordMapPage() {
             editing={editing}
             isRunInProgress={activeRunId !== null}
             isChecking={checkingPinId !== null && checkingPinId === selectedPinId}
+            viewedCompetitor={competitor.data}
             onCheck={handleCheckPin}
             onToggleEnabled={handleToggleEnabled}
             onDelete={handleDeletePin}
           />
         </div>
       </div>
+
+      {run && (
+        <CompetitorsCard
+          scope="keywordRun"
+          path={
+            run.status === 'Running'
+              ? null
+              : `/api/projects/${id}/keywords/${keywordId}/runs/${run.id}/competitors`
+          }
+          reloadKey={latestCheckInRun}
+          mapView={{
+            shownPlaceId: competitorPlaceId ?? project?.placeId ?? '',
+            linkTo: (c) => ({ search: c.isYou ? '' : `?competitor=${encodeURIComponent(c.placeId)}` }),
+          }}
+        />
+      )}
 
       <GridModal
         key={gridModalOpen ? 'open' : 'closed'}
@@ -590,6 +651,40 @@ export function KeywordMapPage() {
         onClose={() => setGridModalOpen(false)}
         onGenerate={handleGenerateGrid}
       />
+    </div>
+  );
+}
+
+/** Says whose ranks the map shows while it shows a competitor's, with the way back to yours. */
+function CompetitorMapBanner({
+  name,
+  error,
+  onBack,
+}: {
+  name: string | null;
+  error: string | null;
+  onBack: () => void;
+}) {
+  return (
+    <div className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-violet-200 bg-violet-50 px-4 py-2 text-sm text-violet-900">
+      <span>
+        {error ? (
+          <span className="text-red-600">Couldn't load the competitor's ranks: {error}</span>
+        ) : name ? (
+          <>
+            Showing <strong>{name}</strong>'s ranks at your pins in this run.
+          </>
+        ) : (
+          'Loading the competitor\'s ranks…'
+        )}
+      </span>
+      <button
+        type="button"
+        onClick={onBack}
+        className="shrink-0 rounded-md border border-violet-200 bg-white px-3 py-1.5 text-xs font-semibold text-violet-800 hover:bg-violet-100"
+      >
+        Back to my ranks
+      </button>
     </div>
   );
 }

@@ -1,39 +1,41 @@
 import { useEffect, useRef } from 'react';
 import { api } from './api';
-import type { KeywordRunDetail } from '../types/project';
 
 const POLL_INTERVAL_MS = 2000;
 
 /**
- * While `runPath` is set, re-reads that run every couple of seconds and reports each
- * update, until the run is no longer Running. A failed read is reported and retried.
+ * While `path` is set, re-reads it every couple of seconds and reports each update, until
+ * `isFinished` says to stop (e.g. a run that is no longer Running). A failed read is
+ * reported and retried.
  */
-export function useRunPolling({
-  runPath,
+export function usePolling<T>({
+  path,
+  isFinished,
   onUpdate,
   onError,
 }: {
-  runPath: string | null;
-  onUpdate: (run: KeywordRunDetail) => void;
+  path: string | null;
+  isFinished: (data: T) => boolean;
+  onUpdate: (data: T) => void;
   onError: (err: Error) => void;
 }) {
   // Latest callbacks without restarting the polling loop when they change identity.
-  const callbacks = useRef({ onUpdate, onError });
+  const callbacks = useRef({ isFinished, onUpdate, onError });
   useEffect(() => {
-    callbacks.current = { onUpdate, onError };
+    callbacks.current = { isFinished, onUpdate, onError };
   });
 
   useEffect(() => {
-    if (!runPath) return;
+    if (!path) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
 
     async function poll() {
       try {
-        const run = await api<KeywordRunDetail>(runPath!);
+        const data = await api<T>(path!);
         if (cancelled) return;
-        callbacks.current.onUpdate(run);
-        if (run.status !== 'Running') return;
+        callbacks.current.onUpdate(data);
+        if (callbacks.current.isFinished(data)) return;
       } catch (err) {
         if (cancelled) return;
         callbacks.current.onError(err as Error);
@@ -46,5 +48,5 @@ export function useRunPolling({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [runPath]);
+  }, [path]);
 }

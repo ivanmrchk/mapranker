@@ -11,6 +11,7 @@ import type {
 import { prisma } from '../prisma.js';
 import { round1 } from '../lib/numbers.js';
 import { RunError } from '../services/runs.js';
+import type { AllKeywordsRun } from '../services/runManager.js';
 
 export function serializeProject(p: PrismaProject, keywordCount: number) {
   return {
@@ -35,7 +36,7 @@ export function serializeProjectDetail(
   p: PrismaProject & {
     pins: Pin[];
     rankSnapshots: RankSnapshot[];
-    keywords: (PrismaKeyword & { runs: { date: Date }[] })[];
+    keywords: (PrismaKeyword & { runs: ScanStats[] })[];
   },
 ) {
   const enabledPins = p.pins.filter((pin) => pin.enabled);
@@ -48,11 +49,29 @@ export function serializeProjectDetail(
       avgRank: s.avgRank,
       visibility: s.visibility,
     })),
-    keywords: p.keywords.map((k) => ({
-      ...serializeKeyword(k),
-      lastScannedAt: k.runs[0]?.date.toISOString() ?? null,
-    })),
+    keywords: p.keywords.map((k) => {
+      const [latestScan, previousScan] = k.runs;
+      return {
+        ...serializeKeyword(k),
+        lastScannedAt: latestScan?.date.toISOString() ?? null,
+        ...scanTrends(latestScan, previousScan),
+      };
+    }),
   };
+}
+
+type ScanStats = { date: Date; avgRank: number | null; visibility: number | null };
+
+/** Change from one scan to a later one; null when either is missing or has no numbers. */
+function scanTrends(later: ScanStats | undefined, earlier: ScanStats | undefined) {
+  return {
+    avgRankTrend: change(later?.avgRank, earlier?.avgRank),
+    visibilityTrend: change(later?.visibility, earlier?.visibility),
+  };
+}
+
+function change(now: number | null | undefined, before: number | null | undefined) {
+  return now != null && before != null ? round1(now - before) : null;
 }
 
 export function serializeKeyword(k: PrismaKeyword) {
@@ -94,6 +113,24 @@ export async function keywordRunResponse(keywordId: string, runId: string) {
   return { keyword: serializeKeyword(keyword), run: await serializeKeywordRun(run) };
 }
 
+/** An all-keywords run, with the current keyword's pin progress read from its saved run. */
+export async function serializeAllKeywordsRun(allKeywordsRun: AllKeywordsRun) {
+  const { current } = allKeywordsRun;
+  const currentRun = current
+    ? await prisma.keywordRun.findUnique({ where: { id: current.runId } })
+    : null;
+  return {
+    status: allKeywordsRun.status,
+    stopReason: allKeywordsRun.stopReason,
+    keywordsTotal: allKeywordsRun.keywordsTotal,
+    keywordsDone: allKeywordsRun.keywordsDone,
+    current:
+      current && currentRun
+        ? { ...current, pinsChecked: currentRun.pinsChecked, pinsTotal: currentRun.pinsTotal }
+        : null,
+  };
+}
+
 export function serializePin(p: Pin) {
   return {
     id: p.id,
@@ -105,6 +142,20 @@ export function serializePin(p: Pin) {
 }
 
 /** Sends a RunError as its HTTP status; returns false for any other error. */
+export function serializeActiveRun(
+  run: PrismaKeywordRun & { keyword: { text: string; project: { id: string; name: string } } },
+) {
+  return {
+    runId: run.id,
+    projectId: run.keyword.project.id,
+    projectName: run.keyword.project.name,
+    keywordId: run.keywordId,
+    keywordText: run.keyword.text,
+    pinsChecked: run.pinsChecked,
+    pinsTotal: run.pinsTotal,
+  };
+}
+
 export function sendRunError(res: Response, err: unknown) {
   if (err instanceof RunError) {
     res.status(err.status).json({ error: err.message });
@@ -119,12 +170,5 @@ async function computeRunTrends(run: PrismaKeywordRun) {
     where: { keywordId: run.keywordId, date: { lt: run.date }, pinsChecked: { gt: 0 } },
     orderBy: { date: 'desc' },
   });
-  return {
-    avgRankTrend:
-      run.avgRank !== null && previous?.avgRank != null ? round1(run.avgRank - previous.avgRank) : null,
-    visibilityTrend:
-      run.visibility !== null && previous?.visibility != null
-        ? round1(run.visibility - previous.visibility)
-        : null,
-  };
+  return scanTrends(run, previous ?? undefined);
 }

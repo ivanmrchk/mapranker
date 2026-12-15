@@ -5,6 +5,7 @@ import { CreateProjectModal } from './CreateProjectModal';
 import { DeleteProjectModal } from './DeleteProjectModal';
 import { ErrorBanner } from './ErrorBanner';
 import { api } from '../lib/api';
+import { useRefreshSidebar } from '../lib/useRefreshSidebar';
 
 export function ProjectsPage() {
   const [projects, setProjects] = useState<Project[]>([]);
@@ -12,6 +13,7 @@ export function ProjectsPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [projectPendingDeletion, setProjectPendingDeletion] = useState<Project | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const refreshSidebar = useRefreshSidebar();
 
   useEffect(() => {
     let cancelled = false;
@@ -33,6 +35,7 @@ export function ProjectsPage() {
     try {
       const newProject = await api<Project>('/api/projects', { method: 'POST', body: input });
       setProjects((prev) => [...prev, newProject]);
+      refreshSidebar();
       setIsModalOpen(false);
     } catch (err) {
       setIsModalOpen(false);
@@ -44,6 +47,7 @@ export function ProjectsPage() {
     const res = await fetch(`/api/projects/${project.id}`, { method: 'DELETE' });
     if (res.ok) {
       setProjects((prev) => prev.filter((p) => p.id !== project.id));
+      refreshSidebar();
     }
     setProjectPendingDeletion(null);
   }

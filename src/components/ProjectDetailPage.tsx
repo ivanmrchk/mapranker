@@ -6,10 +6,13 @@ import { DetailCard } from './DetailCard';
 import { TrendIndicator } from './TrendIndicator';
 import { TrendsCard } from './TrendsCard';
 import { KeywordsCard } from './KeywordsCard';
+import { AllKeywordsRunControls } from './AllKeywordsRunControls';
+import { useAllKeywordsRun } from '../lib/useAllKeywordsRun';
 import { CompetitorsCard } from './CompetitorsCard';
 import { StatusBadge } from './StatusBadge';
 import { EditProjectModal } from './EditProjectModal';
 import { ErrorBanner } from './ErrorBanner';
+import { useRefreshSidebar } from '../lib/useRefreshSidebar';
 
 export function ProjectDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -19,6 +22,7 @@ export function ProjectDetailPage() {
   const [notFound, setNotFound] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const refreshSidebar = useRefreshSidebar();
 
   useEffect(() => {
     let cancelled = false;
@@ -50,6 +54,12 @@ export function ProjectDetailPage() {
     }
   }, [id]);
 
+  const allKeywords = useAllKeywordsRun({
+    projectId: id!,
+    onStatsChanged: reloadProject,
+    onError: setError,
+  });
+
   async function handleAddKeyword(text: string) {
     if (!project) return;
     try {
@@ -61,11 +71,15 @@ export function ProjectDetailPage() {
         prev
           ? {
               ...prev,
-              keywords: [...prev.keywords, { ...keyword, lastScannedAt: null }],
+              keywords: [
+                ...prev.keywords,
+                { ...keyword, lastScannedAt: null, avgRankTrend: null, visibilityTrend: null },
+              ],
               keywordCount: prev.keywordCount + 1,
             }
           : prev,
       );
+      refreshSidebar();
     } catch (err) {
       setError(`Couldn't add keyword: ${(err as Error).message}`);
     }
@@ -75,6 +89,7 @@ export function ProjectDetailPage() {
     if (!project) return;
     try {
       await api(`/api/projects/${project.id}/keywords/${keywordId}`, { method: 'DELETE' });
+      refreshSidebar();
       await reloadProject();
     } catch (err) {
       setError(`Couldn't delete keyword: ${(err as Error).message}`);
@@ -100,6 +115,7 @@ export function ProjectDetailPage() {
     });
     setProject(updated);
     setIsEditing(false);
+    refreshSidebar();
   }
 
   function handleViewMap(keywordId: string) {
@@ -197,6 +213,21 @@ export function ProjectDetailPage() {
       {!isLoading && project && (
         <KeywordsCard
           keywords={project.keywords}
+          runningKeywordId={
+            allKeywords.allKeywordsRun?.status === 'Running'
+              ? (allKeywords.allKeywordsRun.current?.keywordId ?? null)
+              : null
+          }
+          actions={
+            <AllKeywordsRunControls
+              allKeywordsRun={allKeywords.allKeywordsRun}
+              hasKeywords={project.keywords.length > 0}
+              isStarting={allKeywords.isStarting}
+              isStopping={allKeywords.isStopping}
+              onStart={allKeywords.start}
+              onStop={allKeywords.stop}
+            />
+          }
           onAdd={handleAddKeyword}
           onDelete={handleDeleteKeyword}
           onRun={handleRunKeyword}
@@ -205,7 +236,11 @@ export function ProjectDetailPage() {
       )}
 
       {!isLoading && project && (
-        <CompetitorsCard projectId={project.id} keywordCount={project.keywords.length} />
+        <CompetitorsCard
+          scope="project"
+          path={`/api/projects/${project.id}/competitors`}
+          reloadKey={String(project.keywords.length)}
+        />
       )}
 
       {isEditing && project && (

@@ -17,6 +17,8 @@ interface PinInspectionPanelProps {
   editing: boolean;
   isRunInProgress: boolean;
   isChecking: boolean;
+  /** The competitor whose ranks the map shows instead of yours; null for your own. */
+  viewedCompetitor: { placeId: string; name: string } | null;
   onCheck: (pinId: string) => void;
   onToggleEnabled: (pinId: string) => void;
   onDelete: (pinId: string) => void;
@@ -33,6 +35,7 @@ export function PinInspectionPanel({
   editing,
   isRunInProgress,
   isChecking,
+  viewedCompetitor,
   onCheck,
   onToggleEnabled,
   onDelete,
@@ -72,7 +75,9 @@ export function PinInspectionPanel({
 
       <dl className="mt-4 space-y-3 text-sm">
         <div>
-          <dt className="text-xs text-gray-400">Ranking (selected run)</dt>
+          <dt className="text-xs text-gray-400">
+            {viewedCompetitor ? `${viewedCompetitor.name}'s ranking` : 'Ranking'} (selected run)
+          </dt>
           <dd className="flex items-center gap-2 font-medium text-gray-900">
             <span
               className="inline-block h-2.5 w-2.5 rounded-full"
@@ -157,6 +162,7 @@ export function PinInspectionPanel({
           pinId={pin.id}
           runId={runId}
           resultVersion={resultCheckedAt}
+          highlightPlaceId={viewedCompetitor?.placeId ?? null}
         />
       )}
     </div>
